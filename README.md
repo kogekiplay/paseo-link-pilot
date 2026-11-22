@@ -11,11 +11,17 @@ Open **Settings → Plugins → Link Pilot → Link behavior**, or search for **
 
 Enable Link Pilot on one host per app. That installation’s preferences apply to assistant chat links across connected hosts.
 
-![Link Pilot settings in Paseo](assets/settings.en.png)
+![Earlier Link Pilot settings layout in Paseo](assets/settings.en.png)
+
+## What's new in 0.1.4
+
+Link Pilot now supports Paseo 0.17.x and uses the Paseo 0.17.1 SDK. The redesigned settings page shows the current host and save status at the top, with **Swap** and **Reset defaults** shortcuts. Each web link gesture has a two-option control for its destination, and a **Local files** section summarizes the built-in gestures.
+
+The local file menu and the dismissible error banner adapt to light and dark appearance. Use the arrow keys to move through the file menu, Enter or Space to choose an action, and Escape to close it. The menu adjusts its position near the window edges. Web links and local files keep their existing click behavior and file actions.
 
 ## Install
 
-Requires the Paseo **desktop app and daemon 0.15.4 through 0.16.x**. The app's internal browser adapter is checked at runtime; unsupported app internals leave native link handling active.
+Requires the Paseo **desktop app and daemon 0.15.4 through 0.17.x** (`>=0.15.4 <0.18.0`). The app checks the internal browser adapter at runtime. If the adapter is unavailable, Paseo handles links as usual.
 
 ```sh
 paseo plugin add git:kogekiplay/paseo-link-pilot
@@ -27,7 +33,7 @@ If upgrading from the earlier local prototype, disable it first:
 paseo plugin disable in-app-links
 ```
 
-The runtime ID is `link-pilot`. This direct Git source supports Paseo 0.15.4 and 0.16.x. The marketplace record remains pinned to the older 0.13.x artifact until a new review is submitted.
+The runtime ID is `link-pilot`. The marketplace record remains pinned to the older 0.13.x artifact until a new review is submitted.
 
 The standalone repository's default branch is `main`. Git installations update from this branch with `paseo plugin update link-pilot --yes`. Local source edits require a commit, push, and plugin update to reach a Git installation; `reload` alone uses the already installed files.
 
@@ -53,7 +59,7 @@ npm pack --dry-run --ignore-scripts
 
 The focused integration suite reads the installed macOS Paseo app's real Markdown link renderer and pure routing/file-classification modules. Set `PASEO_BUNDLE` to a packaged desktop entry JavaScript file on another machine. Browser stores and navigation are controlled test fixtures. Tests do not contact a daemon or open real external websites.
 
-The integration suite and bundle probe have passed against macOS Paseo 0.15.4 and 0.16.0: source-pane navigation, both destinations for both gestures, Windows/Linux modifier policy in fixtures, settings read errors, disposal, and changed source context. Browser navigation, Finder and clipboard callbacks are controlled fixtures; passing tests do not verify real Finder or clipboard actions. Windows/Linux desktop operation and native devices have not been independently exercised.
+Integration tests and bundle probes have run against macOS Paseo 0.15.4, 0.16.0 and 0.17.1. The suite covers source-pane placement, both web destinations, settings changes and the local file menu. Browser navigation, Finder and clipboard callbacks use controlled fixtures. Windows and Linux desktop behavior and native mobile behavior have not been independently exercised.
 
 See [the listing overview](OVERVIEW.md) and [marketplace submission](MARKETPLACE.md). The listing title, description and overview use English in every locale; settings, commands and errors follow Paseo’s language.
 

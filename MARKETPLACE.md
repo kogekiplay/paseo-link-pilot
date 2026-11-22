@@ -1,6 +1,6 @@
 # Marketplace submission
 
-This file records the original upstream listing. The maintained standalone version is published at https://github.com/kogekiplay/paseo-link-pilot on `main`, with package version `0.1.3`. It is installed directly from Git and has not been submitted as a new registry listing.
+This file records the original upstream listing. The standalone project at https://github.com/kogekiplay/paseo-link-pilot uses `main` for direct Git installs. Its 0.1.4 update is documented below. The approved listing still points to the original upstream artifact.
 
 Submitted through the official form on 2026-10-27: [submission #1264](https://github.com/getpaseo/plugins/issues/1264), [registry review #1265](https://github.com/getpaseo/plugins/pull/1265). The original artifact was approved and merged. The English-only listing correction needs a new reviewed commit before it reaches the registry.
 
@@ -59,3 +59,11 @@ Listing updates require a new pinned commit and registry review. Uploading the s
 The `codex/link-pilot` source branch now carries package version `0.1.1`, uses the Paseo 0.15.4 SDK, and declares `>=0.15.4 <0.16.0`. On 2026-11-14 it passed typecheck, lint, 49 integration tests, the installed 0.15.4 bundle probe, package dry run, and a local daemon install and reload. The marketplace record remains pinned to the original 0.13.x artifact until a new review is submitted.
 
 The standalone `main` branch's version `0.1.3` uses the Paseo 0.16.0 SDK and declares `>=0.15.4 <0.17.0`. This extends support to Paseo 0.16.x while keeping the existing link behavior. The original marketplace pin is unchanged.
+
+### Standalone version 0.1.4
+
+Requires the Paseo desktop app and daemon **0.15.4 through 0.17.x** (`>=0.15.4 <0.18.0`) and uses the Paseo 0.17.1 SDK.
+
+- The settings page shows the host and save status, with **Swap** and **Reset defaults** shortcuts. Each web gesture has a two-option destination control, and the **Local files** section explains the built-in gestures.
+- The local file menu and dismissible error banner adapt to light and dark appearance. The menu supports keyboard navigation, Escape to close, and positioning within the viewport.
+- Web link routing, local file preview, file manager reveal, and the three file menu actions retain their behavior.

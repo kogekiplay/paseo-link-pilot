@@ -8,13 +8,13 @@ Enable the plugin on one host per app. Its saved preferences apply to chat links
 
 ## Set your preferences
 
-Open **Settings → Plugins → Link Pilot → Link behavior**, or find **Link Pilot settings** in Command Center. Preferences save automatically for the current host and apply on the next click. The interface, command labels and error messages follow Paseo’s language: Arabic, English, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian or Simplified Chinese.
+Open **Settings → Plugins → Link Pilot → Link behavior**, or find **Link Pilot settings** in Command Center. The page shows the current host and save status, with shortcuts to swap destinations or restore defaults. Preferences save automatically for the current host and apply on the next click. The interface, command labels and error messages follow Paseo’s language.
 
-Requires the Paseo desktop app and daemon **0.15.4 through 0.16.x**. If the old local `in-app-links` prototype is enabled, disable it first. Browser web and mobile keep their normal link behavior.
+Requires the Paseo desktop app and daemon **0.15.4 through 0.17.x** (`>=0.15.4 <0.18.0`). If the old local `in-app-links` prototype is enabled, disable it first. Browser web and mobile keep their normal link behavior.
 
 ## Link handling and data
 
-The plugin handles HTTP(S) links and local file links written as `file://` URLs or absolute paths in visible assistant chat messages. Local file links keep Paseo's native preview on ordinary click. Right-click opens a native-style menu with copy-file, copy-address, and Finder actions; Command-click also reveals the file in the platform file manager. Downloads, user messages, other modifiers and middle-click keep their normal behavior. In-app web links open in the source pane, including split workspaces.
+The plugin handles HTTP(S) links and local file links written as `file://` URLs or absolute paths in visible assistant chat messages. In-app web links open in the pane containing the chat, including split workspaces. Ordinary clicks on local file links open Paseo's preview. Command-click on macOS or Ctrl-click on Windows and Linux reveals the file in the file manager. Right-click opens a menu with **Copy file**, **Copy file address**, and **Open in Finder**. The menu adapts to light and dark appearance and supports keyboard navigation and Escape. Downloads, user messages, other modifiers and middle-click keep their normal behavior.
 
 It reads the clicked link and label, workspace and pane context, host preferences, and Paseo's own same-origin application bundle. Source-pane placement depends on private Paseo interfaces, which are checked at runtime and may require updates after a Paseo release. If the adapter is unavailable, normal link handling stays active.
 

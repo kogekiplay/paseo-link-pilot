@@ -20,6 +20,8 @@ for (const key of [
   "HTMLElement",
   "HTMLAnchorElement",
   "MouseEvent",
+  "KeyboardEvent",
+  "Event",
 ] as const)
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -270,12 +272,13 @@ async function click(options: MouseEventInit = {}) {
   await new Promise((resolve) => setImmediate(resolve));
   return event;
 }
-async function contextMenu() {
+async function contextMenu(options: MouseEventInit = {}) {
   const target = document.querySelector('a code, a [role="link"], a')!;
   const event = new MouseEvent("contextmenu", {
     bubbles: true,
     cancelable: true,
     button: 2,
+    ...options,
   });
   act(() => {
     target.dispatchEvent(event);
@@ -524,7 +527,9 @@ test("right-click reveals an absolute local file in the system file manager", as
   act(() => {
     items[1].dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
   });
-  assert.equal((items[1] as HTMLElement).style.background, "highlight");
+  assert.equal(items[1].getAttribute("data-active"), "true");
+  assert.notEqual((items[1] as HTMLElement).style.background, "transparent");
+  assert.equal(items[1].querySelector("svg") !== null, true);
   await chooseFileMenuItem("Copy file");
   assert.deepEqual(copiedFiles, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
   await contextMenu();
@@ -535,6 +540,148 @@ test("right-click reveals an absolute local file in the system file manager", as
   assert.deepEqual(openedExternal, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
   assert.equal(app.records.size, 0);
   assert.equal(externalCalls, 0);
+});
+test("file context menu supports keyboard navigation, Enter activation, and Escape dismissal", async () => {
+  fixture({
+    href: "/Users/kogeki/Downloads/bookmarks.html",
+    text: "Download bookmarks",
+    download: true,
+  });
+  const app = runtime();
+  await start(app.host);
+  await contextMenu({ clientX: 80, clientY: 80 });
+  const items = [...document.querySelectorAll('[role="menuitem"]')];
+  assert.equal(items.length, 3);
+
+  act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+    );
+  });
+  assert.equal(items[0].getAttribute("data-active"), "true");
+  assert.equal(document.activeElement, items[0]);
+
+  act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+    );
+  });
+  assert.equal(items[1].getAttribute("data-active"), "true");
+  assert.equal(items[0].getAttribute("data-active"), null);
+
+  act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }),
+    );
+  });
+  assert.equal(items[0].getAttribute("data-active"), "true");
+
+  act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }),
+    );
+  });
+  assert.equal(items[2].getAttribute("data-active"), "true");
+
+  act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.deepEqual(openedExternal, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
+
+  await contextMenu({ clientX: 80, clientY: 80 });
+  assert.ok(document.querySelector('[role="menu"]'));
+  const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  act(() => {
+    document.dispatchEvent(esc);
+  });
+  assert.equal(esc.defaultPrevented, true);
+  assert.equal(document.querySelector('[role="menu"]'), null);
+});
+test("file context menu clamps within viewport and dismisses on blur, resize, scroll, and dispose", async () => {
+  fixture({
+    href: "/Users/kogeki/Downloads/bookmarks.html",
+    text: "Download bookmarks",
+    download: true,
+  });
+  const app = runtime();
+  await start(app.host);
+  const oldWidth = dom.window.innerWidth;
+  const oldHeight = dom.window.innerHeight;
+  Object.defineProperty(dom.window, "innerWidth", { value: 400, configurable: true });
+  Object.defineProperty(dom.window, "innerHeight", { value: 300, configurable: true });
+  try {
+    await contextMenu({ clientX: 390, clientY: 290 });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    assert.ok(menu);
+    assert.ok(Number.parseInt(menu.style.left, 10) <= 400 - 224 - 8);
+    assert.ok(Number.parseInt(menu.style.top, 10) <= 300 - 108 - 8);
+
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    assert.equal(document.querySelector('[role="menu"]'), null);
+
+    await contextMenu({ clientX: 40, clientY: 40 });
+    assert.ok(document.querySelector('[role="menu"]'));
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    assert.equal(document.querySelector('[role="menu"]'), null);
+
+    await contextMenu({ clientX: 40, clientY: 40 });
+    assert.ok(document.querySelector('[role="menu"]'));
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    assert.equal(document.querySelector('[role="menu"]'), null);
+
+    await contextMenu({ clientX: 40, clientY: 40 });
+    assert.ok(document.querySelector('[role="menu"]'));
+    dispose();
+    assert.equal(document.querySelector('[role="menu"]'), null);
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.dispatchEvent(esc);
+    assert.equal(esc.defaultPrevented, false);
+  } finally {
+    Object.defineProperty(dom.window, "innerWidth", { value: oldWidth, configurable: true });
+    Object.defineProperty(dom.window, "innerHeight", { value: oldHeight, configurable: true });
+  }
+});
+test("file menu and error alert adapt appearance to light and dark host backgrounds", async () => {
+  fixture({
+    href: "/Users/kogeki/Downloads/bookmarks.html",
+    text: "Download bookmarks",
+    download: true,
+  });
+  const app = runtime();
+  await start(app.host);
+  const oldBg = document.body.style.backgroundColor;
+  try {
+    document.body.style.backgroundColor = "rgb(20, 20, 24)";
+    await contextMenu({ clientX: 60, clientY: 60 });
+    assert.equal(document.querySelector('[role="menu"]')?.getAttribute("data-appearance"), "dark");
+
+    document.body.style.backgroundColor = "rgb(250, 250, 250)";
+    await contextMenu({ clientX: 60, clientY: 60 });
+    assert.equal(document.querySelector('[role="menu"]')?.getAttribute("data-appearance"), "light");
+
+    document.body.style.backgroundColor = "rgb(18, 18, 22)";
+    settingsReader = async () => {
+      throw new Error("offline");
+    };
+    fixture();
+    await click();
+    const alert = document.querySelector('[role="alert"]');
+    assert.ok(alert);
+    assert.equal(alert.getAttribute("data-appearance"), "dark");
+    assert.equal(alert.getAttribute("aria-live"), "assertive");
+  } finally {
+    document.body.style.backgroundColor = oldBg;
+  }
 });
 test("a settings change takes effect on the next click without reloading", async () => {
   const app = runtime();

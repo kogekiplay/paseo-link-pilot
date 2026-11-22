@@ -52,7 +52,8 @@ test("mounted settings copy, registered labels and transient errors follow live 
     }, []);
     return (
       <span>
-        {t("click")} / {t("external")} / {t("unsaved")}
+        {t("click")} / {t("external")} / {t("unsaved")} / {t("swapActions")} /{" "}
+        {t("localFilesSection")}
       </span>
     );
   }
@@ -69,7 +70,10 @@ test("mounted settings copy, registered labels and transient errors follow live 
         locale = nextLocale;
         listeners.forEach((listener) => listener());
       });
-      assert.equal(document.body.textContent, `${copy.click} / ${copy.external} / ${copy.unsaved}`);
+      assert.equal(
+        document.body.textContent,
+        `${copy.click} / ${copy.external} / ${copy.unsaved} / ${copy.swapActions} / ${copy.localFilesSection}`,
+      );
       assert.equal(runtime.resolve(title), copy.title);
       assert.equal(runtime.resolve(command), copy.command);
       assert.equal(errorText(), copy.failure);
