@@ -16,17 +16,16 @@ export default function contribute(client: PluginClientContext) {
       return valuesSchema.parse(result.values);
     },
     async openExternal(url) {
-      if (url.startsWith("file:")) {
-        await client.rpc(revealLocalFile, { url });
-        return;
-      }
       await openExternalUrl(url);
     },
-    async copyFile(url) {
-      await client.rpc(copyLocalFile, { url });
+    async revealFile(target) {
+      await client.rpc(revealLocalFile, target);
     },
-    async copyFileAddress(url) {
-      await client.rpc(copyLocalFileAddress, { url });
+    async copyFile(target) {
+      await client.rpc(copyLocalFile, target);
+    },
+    async copyFileAddress(target) {
+      await client.rpc(copyLocalFileAddress, target);
     },
     errorText: () => ({
       failure: client.i18n.t(messages, "failure"),

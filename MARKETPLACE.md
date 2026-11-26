@@ -1,6 +1,6 @@
 # Marketplace submission
 
-This file records the original upstream listing. The standalone project at https://github.com/kogekiplay/paseo-link-pilot uses `main` for direct Git installs. Its 0.1.4 update is documented below. The approved listing still points to the original upstream artifact.
+This file records the original upstream listing. The standalone project at https://github.com/kogekiplay/paseo-link-pilot uses `main` for direct Git installs. Its updates through 0.1.5 are documented below. The approved listing still points to the original upstream artifact.
 
 Submitted through the official form on 2026-10-27: [submission #1264](https://github.com/getpaseo/plugins/issues/1264), [registry review #1265](https://github.com/getpaseo/plugins/pull/1265). The original artifact was approved and merged. The English-only listing correction needs a new reviewed commit before it reaches the registry.
 
@@ -67,3 +67,9 @@ Requires the Paseo desktop app and daemon **0.15.4 through 0.17.x** (`>=0.15.4 <
 - The settings page shows the host and save status, with **Swap** and **Reset defaults** shortcuts. Each web gesture has a two-option destination control, and the **Local files** section explains the built-in gestures.
 - The local file menu and dismissible error banner adapt to light and dark appearance. The menu supports keyboard navigation, Escape to close, and positioning within the viewport.
 - Web link routing, local file preview, file manager reveal, and the three file menu actions retain their behavior.
+
+### Standalone version 0.1.5
+
+File actions now support workspace-relative paths and file links Paseo recognizes in inline code, including `client/web.ts`, `client/web.ts:120`, bare filenames resolved by workspace suffix, and `~/` paths. An ordinary click keeps Paseo's native file preview. Right-click opens **Copy file**, **Copy file address**, and **Open in Finder**, in that order. Command-click on macOS or Ctrl-click on Windows and Linux reveals the file in the file manager.
+
+Integration tests verified the new path handling against the installed macOS Paseo 0.17.4 desktop bundle. The Paseo 0.17.1 SDK and `>=0.15.4 <0.18.0` compatibility range remain in use.

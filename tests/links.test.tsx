@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createHost, resolveModuleIds, type BrowserHost } from "../client/host";
 import { install } from "../client/web";
+import { resolveLocalFileTarget } from "../server/files";
+import type { LocalFileTarget } from "../shared/files";
 import { valuesSchema, type LinkPreferences } from "../shared/preferences";
 import { ids, nativeLinkRenderer, nativePureModules, source } from "../scripts/native";
 
@@ -41,8 +46,9 @@ let externalCalls = 0;
 let settings = valuesSchema.parse({});
 let settingsReader: () => Promise<LinkPreferences> = async () => settings;
 const openedExternal: string[] = [];
-const copiedFiles: string[] = [];
-const copiedAddresses: string[] = [];
+const revealedFiles: LocalFileTarget[] = [];
+const copiedFiles: LocalFileTarget[] = [];
+const copiedAddresses: LocalFileTarget[] = [];
 function controller(discover: (signal: AbortSignal) => Promise<BrowserHost>) {
   return install({
     isWeb: true,
@@ -51,11 +57,14 @@ function controller(discover: (signal: AbortSignal) => Promise<BrowserHost>) {
     openExternal: async (url) => {
       openedExternal.push(url);
     },
-    copyFile: async (url) => {
-      copiedFiles.push(url);
+    revealFile: async (target) => {
+      revealedFiles.push(target);
     },
-    copyFileAddress: async (url) => {
-      copiedAddresses.push(url);
+    copyFile: async (target) => {
+      copiedFiles.push(target);
+    },
+    copyFileAddress: async (target) => {
+      copiedAddresses.push(target);
     },
     errorText: () => ({
       failure: "Link opening failed",
@@ -83,6 +92,7 @@ function fixture(
     href?: string;
     text?: string;
     unwrap?: boolean;
+    recognizedLink?: boolean;
     download?: boolean;
     assistant?: boolean;
     invisible?: boolean;
@@ -100,6 +110,7 @@ function fixture(
       href={options.href ?? "https://example.com/docs"}
       style={{ display: "contents" }}
       data-paseo-markdown-unwrap={options.unwrap ? "true" : undefined}
+      data-paseo-markdown-recognized-link={options.recognizedLink ? "true" : undefined}
       download={options.download ? "" : undefined}
       onClickCapture={(event) => event.preventDefault()}
     >
@@ -120,7 +131,7 @@ function fixture(
         node={{
           attributes: {
             url: options.href ?? "https://example.com/docs",
-            ...(options.unwrap ? { recognizedLink: "true" } : {}),
+            ...(options.unwrap || options.recognizedLink ? { recognizedLink: "true" } : {}),
           },
           children: [{ type: options.inlineCode ? "Code" : "Text" }],
         }}
@@ -129,13 +140,26 @@ function fixture(
         capabilities={{
           renderers: {
             link: ({
+              link: resolvedLink,
               anchorProps,
               children,
             }: {
+              link?: { url: string; sourceType?: string };
               anchorProps: React.ComponentProps<"a">;
               children: React.ReactNode;
             }) => (
-              <a {...anchorProps} download={options.download ? "" : undefined}>
+              <a
+                {...anchorProps}
+                data-paseo-markdown-recognized-link={
+                  options.recognizedLink === false
+                    ? undefined
+                    : options.recognizedLink ||
+                        (resolvedLink?.sourceType && resolvedLink.sourceType !== "markdown")
+                      ? "true"
+                      : undefined
+                }
+                download={options.download ? "" : undefined}
+              >
                 {children}
               </a>
             ),
@@ -175,7 +199,7 @@ function fixture(
     ),
   );
 }
-function runtime(mac = true) {
+function runtime(mac = true, workspaceDirectory = "/project/root") {
   const panes = new Map(
     ["left", "right"].map((id) => [
       id,
@@ -186,9 +210,7 @@ function runtime(mac = true) {
       },
     ]),
   );
-  const workspaces = new Map([
-    [workspaceKey, { id: workspaceId, workspaceDirectory: "/project/root" }],
-  ]);
+  const workspaces = new Map([[workspaceKey, { id: workspaceId, workspaceDirectory }]]);
   const agents = new Map(
     ["left", "right"].map((id) => [`agent-${id}`, { id: `agent-${id}`, workspaceId }]),
   );
@@ -303,6 +325,7 @@ beforeEach(() => {
   settings = valuesSchema.parse({});
   settingsReader = async () => settings;
   openedExternal.length = 0;
+  revealedFiles.length = 0;
   copiedFiles.length = 0;
   copiedAddresses.length = 0;
   diagnostics.length = 0;
@@ -487,13 +510,20 @@ test("Command-click defaults to the system browser", async () => {
   assert.equal(app.records.size, 0);
   assert.equal(externalCalls, 0);
 });
-test("Command-click opens a local file link in the system browser", async () => {
+test("Command-click opens a local file link in the system file manager", async () => {
   fixture({ href: "/Users/kogeki/Downloads/bookmarks.html", text: "Download bookmarks" });
   const app = runtime();
   await start(app.host);
   const event = await click({ metaKey: true });
   assert.equal(event.defaultPrevented, true);
-  assert.deepEqual(openedExternal, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
+  assert.deepEqual(revealedFiles, [
+    {
+      path: "/Users/kogeki/Downloads/bookmarks.html",
+      url: "file:///Users/kogeki/Downloads/bookmarks.html",
+      workspaceRoot: "/project/root",
+    },
+  ]);
+  assert.equal(openedExternal.length, 0);
   assert.equal(app.records.size, 0);
   assert.equal(externalCalls, 0);
 });
@@ -504,6 +534,7 @@ test("ordinary file clicks retain Paseo's native preview", async () => {
   const event = await click();
   assert.equal(event.defaultPrevented, true);
   assert.equal(openedExternal.length, 0);
+  assert.equal(revealedFiles.length, 0);
   assert.equal(app.records.size, 0);
   assert.equal(externalCalls, 1);
 });
@@ -518,6 +549,7 @@ test("right-click reveals an absolute local file in the system file manager", as
   const event = await contextMenu();
   assert.equal(event.defaultPrevented, true);
   assert.equal(openedExternal.length, 0);
+  assert.equal(revealedFiles.length, 0);
   assert.equal(document.querySelector('[role="menu"]') !== null, true);
   const items = [...document.querySelectorAll('[role="menuitem"]')];
   assert.deepEqual(
@@ -530,16 +562,239 @@ test("right-click reveals an absolute local file in the system file manager", as
   assert.equal(items[1].getAttribute("data-active"), "true");
   assert.notEqual((items[1] as HTMLElement).style.background, "transparent");
   assert.equal(items[1].querySelector("svg") !== null, true);
+  const expectedTarget: LocalFileTarget = {
+    path: "/Users/kogeki/Downloads/bookmarks.html",
+    url: "file:///Users/kogeki/Downloads/bookmarks.html",
+    workspaceRoot: "/project/root",
+  };
   await chooseFileMenuItem("Copy file");
-  assert.deepEqual(copiedFiles, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
+  assert.deepEqual(copiedFiles, [expectedTarget]);
   await contextMenu();
   await chooseFileMenuItem("Copy file address");
-  assert.deepEqual(copiedAddresses, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
+  assert.deepEqual(copiedAddresses, [expectedTarget]);
   await contextMenu();
   await chooseFileMenuItem("Open in Finder");
-  assert.deepEqual(openedExternal, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
+  assert.deepEqual(revealedFiles, [expectedTarget]);
   assert.equal(app.records.size, 0);
   assert.equal(externalCalls, 0);
+});
+test("inline-code relative path opens file menu on right-click, reveals on Command-click, and previews on ordinary click", async () => {
+  fixture({
+    href: "client/web.ts",
+    text: "client/web.ts",
+    recognizedLink: true,
+    inlineCode: true,
+  });
+  const app = runtime();
+  await start(app.host);
+
+  await click();
+  assert.equal(externalCalls, 1);
+  assert.equal(revealedFiles.length, 0);
+  assert.equal(app.records.size, 0);
+
+  const expectedTarget: LocalFileTarget = {
+    path: "/project/root/client/web.ts",
+    url: "file:///project/root/client/web.ts",
+    workspaceRoot: "/project/root",
+    ambiguousQuery: "client/web.ts",
+  };
+  const menuEvent = await contextMenu();
+  assert.equal(menuEvent.defaultPrevented, true);
+  const items = [...document.querySelectorAll('[role="menuitem"]')];
+  assert.deepEqual(
+    items.map((item) => item.textContent),
+    ["Copy file", "Copy file address", "Open in Finder"],
+  );
+  await chooseFileMenuItem("Copy file");
+  assert.deepEqual(copiedFiles, [expectedTarget]);
+  await contextMenu();
+  await chooseFileMenuItem("Copy file address");
+  assert.deepEqual(copiedAddresses, [expectedTarget]);
+  await contextMenu();
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles, [expectedTarget]);
+
+  const modClick = await click({ metaKey: true });
+  assert.equal(modClick.defaultPrevented, true);
+  assert.deepEqual(revealedFiles, [expectedTarget, expectedTarget]);
+  assert.equal(openedExternal.length, 0);
+  assert.equal(app.records.size, 0);
+});
+test("macOS Ctrl-click contextmenu opens the local file menu while non-mac ignores button=0", async () => {
+  fixture({
+    href: "client/web.ts",
+    text: "client/web.ts",
+    recognizedLink: true,
+    inlineCode: true,
+  });
+  const macApp = runtime(true);
+  await start(macApp.host);
+  const macEvent = await contextMenu({ button: 0, ctrlKey: true });
+  assert.equal(macEvent.defaultPrevented, true);
+  assert.ok(document.querySelector('[role="menu"]'));
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles, [
+    {
+      path: "/project/root/client/web.ts",
+      url: "file:///project/root/client/web.ts",
+      workspaceRoot: "/project/root",
+      ambiguousQuery: "client/web.ts",
+    },
+  ]);
+
+  const winApp = runtime(false);
+  await start(winApp.host);
+  const winEvent = await contextMenu({ button: 0, ctrlKey: true });
+  assert.equal(winEvent.defaultPrevented, false);
+  assert.equal(document.querySelector('[role="menu"]'), null);
+});
+test("inline-code relative path with line number strips :120 cleanly", async () => {
+  fixture({
+    href: "client/web.ts:120",
+    text: "client/web.ts:120",
+    recognizedLink: true,
+    inlineCode: true,
+  });
+  const app = runtime();
+  await start(app.host);
+  const menuEvent = await contextMenu();
+  assert.equal(menuEvent.defaultPrevented, true);
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles, [
+    {
+      path: "/project/root/client/web.ts",
+      url: "file:///project/root/client/web.ts",
+      workspaceRoot: "/project/root",
+      ambiguousQuery: "client/web.ts",
+    },
+  ]);
+});
+test("bare filename inline-code passes needsLookup ambiguousQuery and workspaceRoot", async () => {
+  fixture({
+    href: "settings.tsx",
+    text: "settings.tsx",
+    recognizedLink: true,
+    inlineCode: true,
+  });
+  const app = runtime();
+  await start(app.host);
+  const menuEvent = await contextMenu();
+  assert.equal(menuEvent.defaultPrevented, true);
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles, [
+    {
+      path: "/project/root/settings.tsx",
+      url: "file:///project/root/settings.tsx",
+      workspaceRoot: "/project/root",
+      ambiguousQuery: "settings.tsx",
+    },
+  ]);
+});
+test("explicit relative markdown link, spaced/fragmented file:// URL, and ~/ path produce valid LocalFileTarget", async () => {
+  const app = runtime();
+  await start(app.host);
+
+  fixture({ href: "./client/web.ts", text: "web.ts" });
+  await click();
+  assert.equal(externalCalls, 1);
+  assert.equal(revealedFiles.length, 0);
+  await contextMenu();
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles[0], {
+    path: "/project/root/client/web.ts",
+    url: "file:///project/root/client/web.ts",
+    workspaceRoot: "/project/root",
+  });
+
+  fixture({
+    href: "file:///Users/kogeki/My%20Docs/note%20%231.md#L10-L20",
+    text: "note #1",
+  });
+  await contextMenu();
+  await chooseFileMenuItem("Copy file address");
+  assert.deepEqual(copiedAddresses[0], {
+    path: "/Users/kogeki/My Docs/note #1.md",
+    url: "file:///Users/kogeki/My%20Docs/note%20%231.md",
+    workspaceRoot: "/project/root",
+  });
+
+  fixture({ href: "~/Downloads/bookmarks.html", text: "bookmarks" });
+  await contextMenu();
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles[1], {
+    path: "~/Downloads/bookmarks.html",
+    workspaceRoot: "/project/root",
+  });
+  assert.equal("url" in revealedFiles[1], false);
+});
+test("explicit markdown links containing <code> trust their href for web and absolute file URLs", async () => {
+  const webApp = runtime();
+  await start(webApp.host);
+
+  fixture({
+    href: "https://github.com/org/repo/blob/main/client/web.ts",
+    text: "client/web.ts",
+    inlineCode: true,
+  });
+  const webMenu = await contextMenu();
+  assert.equal(webMenu.defaultPrevented, false);
+  assert.equal(document.querySelector('[role="menu"]'), null);
+  await click({ metaKey: true });
+  assert.deepEqual(openedExternal, ["https://github.com/org/repo/blob/main/client/web.ts"]);
+  assert.equal(revealedFiles.length, 0);
+  await click();
+  assert.equal(webApp.records.size, 1);
+
+  const fileApp = runtime();
+  await start(fileApp.host);
+  fixture({
+    href: "file:///Users/kogeki/Downloads/bookmarks.html",
+    text: "bookmarks.html",
+    inlineCode: true,
+  });
+  const fileMenu = await contextMenu();
+  assert.equal(fileMenu.defaultPrevented, true);
+  await chooseFileMenuItem("Open in Finder");
+  assert.deepEqual(revealedFiles, [
+    {
+      path: "/Users/kogeki/Downloads/bookmarks.html",
+      url: "file:///Users/kogeki/Downloads/bookmarks.html",
+      workspaceRoot: "/project/root",
+    },
+  ]);
+});
+test("inline-code relative path and bare filename resolve end-to-end on disk via resolveLocalFileTarget", async (t) => {
+  const rootDir = mkdtempSync(join(realpathSync(tmpdir()), "link-pilot-e2e-"));
+  t.after(() => rmSync(rootDir, { force: true, recursive: true }));
+  const webFile = join(rootDir, "client", "web.ts");
+  const settingsFile = join(rootDir, "client", "settings.tsx");
+  mkdirSync(dirname(webFile), { recursive: true });
+  writeFileSync(webFile, "");
+  writeFileSync(settingsFile, "");
+
+  const app = runtime(true, rootDir);
+  await start(app.host);
+
+  fixture({
+    href: "client/web.ts",
+    text: "client/web.ts",
+    recognizedLink: true,
+    inlineCode: true,
+  });
+  await contextMenu();
+  await chooseFileMenuItem("Open in Finder");
+  assert.equal(await resolveLocalFileTarget(revealedFiles[0]), webFile);
+
+  fixture({
+    href: "settings.tsx",
+    text: "settings.tsx",
+    recognizedLink: true,
+    inlineCode: true,
+  });
+  await contextMenu();
+  await chooseFileMenuItem("Open in Finder");
+  assert.equal(await resolveLocalFileTarget(revealedFiles[1]), settingsFile);
 });
 test("file context menu supports keyboard navigation, Enter activation, and Escape dismissal", async () => {
   fixture({
@@ -590,7 +845,13 @@ test("file context menu supports keyboard navigation, Enter activation, and Esca
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(document.querySelector('[role="menu"]'), null);
-  assert.deepEqual(openedExternal, ["file:///Users/kogeki/Downloads/bookmarks.html"]);
+  assert.deepEqual(revealedFiles, [
+    {
+      path: "/Users/kogeki/Downloads/bookmarks.html",
+      url: "file:///Users/kogeki/Downloads/bookmarks.html",
+      workspaceRoot: "/project/root",
+    },
+  ]);
 
   await contextMenu({ clientX: 80, clientY: 80 });
   assert.ok(document.querySelector('[role="menu"]'));
@@ -732,6 +993,7 @@ test("external opener rejection is visible without an in-app fallback", async ()
     openExternal: async () => {
       throw new Error("open denied");
     },
+    revealFile: async () => {},
     copyFile: async () => {},
     copyFileAddress: async () => {},
     errorText: () => ({
@@ -755,6 +1017,7 @@ test("native platform is a no-op without reading DOM or discovering host", () =>
     },
     readPreferences: async () => settings,
     openExternal: async () => {},
+    revealFile: async () => {},
     copyFile: async () => {},
     copyFileAddress: async () => {},
     errorText: () => ({

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { localFileTargetSchema, type LocalFileTarget } from "../shared/files";
 
 const callable = z.custom<(...args: unknown[]) => unknown>((value) => typeof value === "function");
 const nonempty = z.string().min(1);
@@ -6,18 +7,39 @@ const serverId = nonempty.brand<"ServerId">();
 const workspaceKey = nonempty.brand<"WorkspaceKey">();
 const paneId = nonempty.brand<"PaneId">();
 const agentId = nonempty.brand<"AgentId">();
-const intentSchema = z.object({ url: nonempty, serverId, workspaceKey, paneId, agentId });
-export type ChatBrowserIntent = z.infer<typeof intentSchema>;
+
+const externalIntentSchema = z.object({
+  kind: z.literal("external"),
+  url: nonempty,
+  serverId,
+  workspaceKey,
+  paneId,
+  agentId,
+});
+const fileIntentSchema = z.object({
+  kind: z.literal("file"),
+  target: localFileTargetSchema,
+  serverId,
+  workspaceKey,
+  paneId,
+  agentId,
+});
+const intentSchema = z.discriminatedUnion("kind", [externalIntentSchema, fileIntentSchema]);
+export type ChatLinkIntent = z.infer<typeof intentSchema>;
+export type ChatBrowserIntent = Extract<ChatLinkIntent, { kind: "external" }>;
+
+export type ChatLinkSourceType = "inline-code" | "text" | "markdown";
 export interface ChatLink {
-  url: string;
+  href: string;
   text: string;
+  sourceType?: ChatLinkSourceType;
   unwrap: boolean;
   paneId: string;
   agentId: string;
 }
 export interface BrowserHost {
   modifierKey: "meta" | "ctrl";
-  prepare(link: ChatLink, pathname: string): ChatBrowserIntent | null;
+  prepare(link: ChatLink, pathname: string): ChatLinkIntent | null;
   open(intent: ChatBrowserIntent): void;
 }
 export class BrowserOpenError extends Error {
@@ -28,6 +50,7 @@ export class BrowserOpenError extends Error {
     super("Workspace browser opening was not confirmed", options);
   }
 }
+
 const store = z.preprocess(
   (value) => {
     if ((typeof value === "object" && value !== null) || typeof value === "function") {
@@ -55,6 +78,7 @@ const pane = z.object({
   tabs: z.array(z.object({ tabId: nonempty, target })),
 });
 const browser = z.object({ browserId: nonempty, url: nonempty });
+const fileTarget = z.object({ raw: nonempty, path: nonempty });
 const external = z.object({
   kind: z.literal("resolved"),
   value: z.object({ kind: z.literal("external"), url: nonempty }),
@@ -63,9 +87,48 @@ const file = z.object({
   kind: z.literal("resolved"),
   value: z.object({
     kind: z.literal("file"),
-    target: z.object({ raw: nonempty, path: nonempty }),
+    target: fileTarget,
   }),
 });
+const needsLookup = z.object({
+  kind: z.literal("needsLookup"),
+  ambiguousQuery: nonempty,
+  token: nonempty,
+  target: fileTarget,
+});
+
+function fileUrlFromPath(path: string): string | undefined {
+  if (!path.startsWith("/") || path.startsWith("//")) return undefined;
+  const encoded = path
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `file://${encoded}`;
+}
+
+function buildLocalFileTarget(
+  path: string,
+  workspaceRoot: string,
+  ambiguousQuery?: string,
+): LocalFileTarget {
+  const url = fileUrlFromPath(path);
+  return localFileTargetSchema.parse({
+    path,
+    ...(url ? { url } : {}),
+    workspaceRoot,
+    ...(ambiguousQuery ? { ambiguousQuery } : {}),
+  });
+}
+
+function classificationSource(link: ChatLink) {
+  if (link.sourceType === "inline-code") {
+    return { href: link.href, text: link.text, sourceType: "inline-code" as const };
+  }
+  if (link.sourceType === "text" || link.unwrap) {
+    return { href: link.href, text: link.text, markup: "linkify" as const };
+  }
+  return { href: link.href, text: link.text };
+}
 
 export const signatures = {
   browser: ["createWorkspaceBrowser", "getBrowserRecord", "useBrowserStore"],
@@ -172,28 +235,64 @@ export function createHost(requireModule: (id: number) => unknown, ids: ModuleId
         const active = selected.tabs.find((tab) => tab.tabId === selected.focusedTabId)?.target;
         if (active?.kind !== "agent" || !("agentId" in active) || active.agentId !== link.agentId)
           return null;
-        const resolution = files.classifyForResolution(
-          { href: link.url, text: link.text, ...(link.unwrap ? { markup: "linkify" } : {}) },
-          { workspaceRoot: workspaceRecord.workspaceDirectory },
-        );
-        const classification = external.safeParse(resolution);
-        if (classification.success) {
-          if (new URL(classification.data.value.url).href !== new URL(link.url).href) return null;
-        } else {
-          const fileClassification = file.safeParse(resolution);
-          if (
-            !fileClassification.success ||
-            new URL(fileClassification.data.value.target.raw).href !== new URL(link.url).href
-          )
-            return null;
-        }
-        return intentSchema.parse({
-          url: link.url,
-          serverId: current.serverId,
-          workspaceKey: key,
-          paneId: link.paneId,
-          agentId: link.agentId,
+        const resolution = files.classifyForResolution(classificationSource(link), {
+          workspaceRoot: workspaceRecord.workspaceDirectory,
         });
+
+        const externalClassification = external.safeParse(resolution);
+        if (externalClassification.success) {
+          const parsedUrl = new URL(externalClassification.data.value.url);
+          if (!parsedUrl.hostname || !["http:", "https:"].includes(parsedUrl.protocol)) return null;
+          try {
+            const hrefUrl = new URL(link.href);
+            if (["http:", "https:"].includes(hrefUrl.protocol) && hrefUrl.href !== parsedUrl.href) {
+              return null;
+            }
+          } catch {
+            // Allow non-URL hrefs that Paseo explicitly classified as external HTTP(S).
+          }
+          return externalIntentSchema.parse({
+            kind: "external",
+            url: parsedUrl.href,
+            serverId: current.serverId,
+            workspaceKey: key,
+            paneId: link.paneId,
+            agentId: link.agentId,
+          });
+        }
+
+        const fileClassification = file.safeParse(resolution);
+        if (fileClassification.success) {
+          return fileIntentSchema.parse({
+            kind: "file",
+            target: buildLocalFileTarget(
+              fileClassification.data.value.target.path,
+              workspaceRecord.workspaceDirectory,
+            ),
+            serverId: current.serverId,
+            workspaceKey: key,
+            paneId: link.paneId,
+            agentId: link.agentId,
+          });
+        }
+
+        const lookupClassification = needsLookup.safeParse(resolution);
+        if (lookupClassification.success) {
+          return fileIntentSchema.parse({
+            kind: "file",
+            target: buildLocalFileTarget(
+              lookupClassification.data.target.path,
+              workspaceRecord.workspaceDirectory,
+              lookupClassification.data.ambiguousQuery,
+            ),
+            serverId: current.serverId,
+            workspaceKey: key,
+            paneId: link.paneId,
+            agentId: link.agentId,
+          });
+        }
+
+        return null;
       } catch {
         return null;
       }

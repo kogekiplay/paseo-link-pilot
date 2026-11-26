@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LocalFileTarget } from "../shared/files";
 import type { LinkPreferences } from "../shared/preferences";
 import {
   BrowserOpenError,
@@ -6,6 +7,7 @@ import {
   resolveModuleIds,
   type BrowserHost,
   type ChatLink,
+  type ChatLinkSourceType,
 } from "./host";
 
 // DOM types stay local so native compilation never needs lib.dom.
@@ -108,8 +110,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const MENU_VIEWPORT_MARGIN = 8;
 const MENU_FALLBACK_WIDTH = 224;
 const MENU_FALLBACK_HEIGHT = 108;
-const LOCAL_FILE_PATH =
-  /^\/(?:Users|Volumes|private|tmp|var|Applications|Library|System|opt|usr|home|mnt|srv)\//i;
 
 interface OverlayPalette {
   readonly appearance: "light" | "dark";
@@ -293,6 +293,26 @@ function visible(element: Element): boolean {
     element.getClientRects().length > 0
   );
 }
+
+function isSyntheticHttpTextLink(href: string, text: string): boolean {
+  const trimmedText = text.trim();
+  if (!trimmedText) return false;
+  const match = href.match(/^https?:\/\/(.+)$/i);
+  if (!match) return false;
+  return match[1].replace(/\/+$/, "") === trimmedText.replace(/\/+$/, "");
+}
+
+function detectSourceType(anchor: Element, href: string, text: string): ChatLinkSourceType {
+  const recognized =
+    anchor.getAttribute("data-paseo-markdown-recognized-link") === "true" ||
+    anchor.getAttribute("data-paseo-markdown-unwrap") === "true";
+  const hasCode = anchor.querySelector("code") !== null;
+  if (recognized && hasCode) return "inline-code";
+  if (recognized) return "text";
+  if (hasCode && isSyntheticHttpTextLink(href, text)) return "text";
+  return "markdown";
+}
+
 function clickedLink(event: MouseEvent, allowDownloads = false): ChatLink | null {
   const target =
     event.target instanceof Element
@@ -320,39 +340,34 @@ function clickedLink(event: MouseEvent, allowDownloads = false): ChatLink | null
     !visible(pane)
   )
     return null;
-  const raw = anchor.getAttribute("href") ?? "";
-  try {
-    const url = LOCAL_FILE_PATH.test(raw) ? new URL("file:///") : new URL(raw);
-    if (LOCAL_FILE_PATH.test(raw)) url.pathname = raw;
-    if (url.protocol !== "file:" && (!url.hostname || !["http:", "https:"].includes(url.protocol)))
-      return null;
-    const tabs = Array.from(
-      pane.querySelectorAll('[data-testid^="workspace-tab-agent_"][aria-selected="true"]'),
-    ).filter(visible);
-    if (tabs.length !== 1) return null;
-    const paneId = pane.getAttribute("data-testid")?.slice("workspace-pane-".length);
-    const agentId = tabs[0].getAttribute("data-testid")?.slice("workspace-tab-agent_".length);
-    if (!paneId || !agentId) return null;
-    return {
-      url: url.href,
-      text: anchor.textContent ?? "",
-      unwrap:
-        anchor.getAttribute("data-paseo-markdown-unwrap") === "true" ||
-        anchor.querySelector("code") !== null,
-      paneId,
-      agentId,
-    };
-  } catch {
-    return null;
-  }
+  const raw = anchor.getAttribute("href")?.trim() ?? "";
+  if (!raw) return null;
+  const tabs = Array.from(
+    pane.querySelectorAll('[data-testid^="workspace-tab-agent_"][aria-selected="true"]'),
+  ).filter(visible);
+  if (tabs.length !== 1) return null;
+  const paneId = pane.getAttribute("data-testid")?.slice("workspace-pane-".length);
+  const agentId = tabs[0].getAttribute("data-testid")?.slice("workspace-tab-agent_".length);
+  if (!paneId || !agentId) return null;
+  const text = anchor.textContent ?? "";
+  const sourceType = detectSourceType(anchor, raw, text);
+  return {
+    href: raw,
+    text,
+    sourceType,
+    unwrap: sourceType !== "markdown",
+    paneId,
+    agentId,
+  };
 }
 
 interface LinkControllerOptions {
   isWeb: boolean;
   readPreferences(): Promise<LinkPreferences>;
   openExternal(url: string): Promise<void>;
-  copyFile(url: string): Promise<void>;
-  copyFileAddress(url: string): Promise<void>;
+  revealFile(target: LocalFileTarget): Promise<void>;
+  copyFile(target: LocalFileTarget): Promise<void>;
+  copyFileAddress(target: LocalFileTarget): Promise<void>;
   errorText(): {
     failure: string;
     dismiss: string;
@@ -475,7 +490,7 @@ export function install(options: LinkControllerOptions) {
     document.body.append(alert);
   }
 
-  function showFileMenu(event: MouseEvent, url: string) {
+  function showFileMenu(event: MouseEvent, target: LocalFileTarget) {
     clearFileMenu();
     const copy = options.errorText();
     const palette = resolveSurfacePalette();
@@ -587,10 +602,10 @@ export function install(options: LinkControllerOptions) {
       menu.append(button);
     };
 
-    // Strict menu order: copyFile -> copyAddress -> openFile.
-    addItem("copyFile", copy.copyFile, () => options.copyFile(url));
-    addItem("copyAddress", copy.copyAddress, () => options.copyFileAddress(url));
-    addItem("openFile", copy.openFile, () => options.openExternal(url));
+    // Strict menu order: copyFile -> copyAddress -> revealFile.
+    addItem("copyFile", copy.copyFile, () => options.copyFile(target));
+    addItem("copyAddress", copy.copyAddress, () => options.copyFileAddress(target));
+    addItem("openFile", copy.openFile, () => options.revealFile(target));
 
     document.body.append(menu);
     const rect = menu.getBoundingClientRect?.();
@@ -683,15 +698,35 @@ export function install(options: LinkControllerOptions) {
     const modified = host.modifierKey === "meta" ? event.metaKey : event.ctrlKey;
     const link = clickedLink(event);
     if (!link) return;
-    const localFile = link.url.startsWith("file:");
-    // Paseo's native handler owns ordinary local-file clicks and its file preview.
-    if (localFile && !modified) return;
     const pathname = location.pathname;
     const intent = host.prepare(link, pathname);
     if (!intent) return;
+    // Paseo's native handler owns ordinary local-file clicks and its file preview.
+    if (intent.kind === "file" && !modified) return;
     const openingHost = host;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (intent.kind === "file") {
+      // A local file cannot render in Paseo's workspace browser. Command/Ctrl-click
+      // therefore always reveals it via the system file manager after verifying context.
+      void Promise.resolve()
+        .then(async () => {
+          if (lifetime.signal.aborted) return;
+          const current = openingHost.prepare(link, location.pathname);
+          if (
+            pathname !== location.pathname ||
+            !current ||
+            current.kind !== "file" ||
+            current.serverId !== intent.serverId ||
+            current.workspaceKey !== intent.workspaceKey
+          )
+            throw new Error("Source chat changed while opening file");
+          await options.revealFile(current.target);
+          if (!lifetime.signal.aborted) clearAlert();
+        })
+        .catch(showError);
+      return;
+    }
     void options
       .readPreferences()
       .then(async (values) => {
@@ -700,14 +735,13 @@ export function install(options: LinkControllerOptions) {
         if (
           pathname !== location.pathname ||
           !current ||
+          current.kind !== "external" ||
           current.serverId !== intent.serverId ||
           current.workspaceKey !== intent.workspaceKey
         )
           throw new Error("Source chat changed while reading settings");
-        // A local file cannot render in Paseo's workspace browser. Command/Ctrl-click
-        // therefore always uses the system opener, including when the setting is stale.
-        if (localFile || values[modified ? "modifiedClick" : "click"] === "external")
-          await options.openExternal(link.url);
+        if (values[modified ? "modifiedClick" : "click"] === "external")
+          await options.openExternal(current.url);
         else openingHost.open(current);
         if (!lifetime.signal.aborted) clearAlert();
       })
@@ -715,21 +749,22 @@ export function install(options: LinkControllerOptions) {
   }
 
   function onContextMenu(event: MouseEvent) {
-    if (!host || event.defaultPrevented || event.button !== 2) return;
+    const macCtrlClick = host?.modifierKey === "meta" && event.ctrlKey && event.button === 0;
+    if (!host || event.defaultPrevented || (event.button !== 2 && !macCtrlClick)) return;
     const link = clickedLink(event, true);
-    if (!link?.url.startsWith("file:")) {
+    if (!link) {
       clearFileMenu();
       return;
     }
     const pathname = location.pathname;
     const intent = host.prepare(link, pathname);
-    if (!intent) {
+    if (!intent || intent.kind !== "file") {
       clearFileMenu();
       return;
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    showFileMenu(event, link.url);
+    showFileMenu(event, intent.target);
   }
 
   function dispose() {
