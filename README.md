@@ -13,19 +13,23 @@ Enable Link Pilot on one host per app. That installation’s preferences apply t
 
 ![Earlier Link Pilot settings layout in Paseo](assets/settings.en.png)
 
+## What's new in 0.1.6
+
+Link Pilot adds support for Paseo 0.18.x and uses the Paseo 0.18.1 SDK.
+
 ## What's new in 0.1.5
 
 File actions now work on paths relative to the workspace, including inline code that Paseo recognizes as a file link. Examples include `client/web.ts`, `client/web.ts:120`, `~/notes.md`, and bare filenames such as `settings.tsx` that can match a file in a workspace subdirectory. These links retain Paseo's native preview on ordinary click and support the file menu and the platform's reveal shortcut.
 
 ## What's new in 0.1.4
 
-Link Pilot now supports Paseo 0.17.x and uses the Paseo 0.17.1 SDK. The redesigned settings page shows the current host and save status at the top, with **Swap** and **Reset defaults** shortcuts. Each web link gesture has a two-option control for its destination, and a **Local files** section summarizes the built-in gestures.
+This release added support for Paseo 0.17.x using the Paseo 0.17.1 SDK. The redesigned settings page shows the current host and save status at the top, with **Swap** and **Reset defaults** shortcuts. Each web link gesture has a two-option control for its destination, and a **Local files** section summarizes the built-in gestures.
 
 The local file menu and the dismissible error banner adapt to light and dark appearance. Use the arrow keys to move through the file menu, Enter or Space to choose an action, and Escape to close it. The menu adjusts its position near the window edges. Web links and local files keep their existing click behavior and file actions.
 
 ## Install
 
-Requires the Paseo **desktop app and daemon 0.15.4 through 0.17.x** (`>=0.15.4 <0.18.0`). The app checks the internal browser adapter at runtime. If the adapter is unavailable, Paseo handles links as usual.
+Requires the Paseo **desktop app and daemon 0.15.4 through 0.18.x** (`>=0.15.4 <0.19.0`). The app checks the internal browser adapter at runtime. If the adapter is unavailable, Paseo handles links as usual.
 
 ```sh
 paseo plugin add git:kogekiplay/paseo-link-pilot
@@ -63,7 +67,7 @@ npm pack --dry-run --ignore-scripts
 
 The focused integration suite reads the installed macOS Paseo app's real Markdown link renderer and pure routing/file-classification modules. Set `PASEO_BUNDLE` to a packaged desktop entry JavaScript file on another machine. Browser stores and navigation are controlled test fixtures. Tests do not contact a daemon or open real external websites.
 
-Integration tests verified the 0.1.5 path handling against the installed macOS Paseo 0.17.4 desktop bundle. Earlier integration tests and bundle probes ran against 0.15.4, 0.16.0 and 0.17.1. The suite covers source-pane placement, both web destinations, settings changes and the local file menu. Browser navigation, Finder and clipboard callbacks use controlled fixtures. Windows and Linux desktop behavior and native mobile behavior have not been independently exercised.
+For 0.1.6, the test suite and bundle probe passed against the installed macOS Paseo 0.18.1 desktop bundle. The suite covers source-pane placement, both web destinations, settings changes and the local file menu. Browser navigation, Finder and clipboard callbacks use controlled fixtures. Windows and Linux desktop behavior and native mobile behavior have not been independently exercised.
 
 See [the listing overview](OVERVIEW.md) and [marketplace submission](MARKETPLACE.md). The listing title, description and overview use English in every locale; settings, commands and errors follow Paseo’s language.
 

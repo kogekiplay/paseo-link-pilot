@@ -10,7 +10,7 @@ Enable the plugin on one host per app. Its saved preferences apply to chat links
 
 Open **Settings → Plugins → Link Pilot → Link behavior**, or find **Link Pilot settings** in Command Center. The page shows the current host and save status, with shortcuts to swap destinations or restore defaults. Preferences save automatically for the current host and apply on the next click. The interface, command labels and error messages follow Paseo’s language.
 
-Requires the Paseo desktop app and daemon **0.15.4 through 0.17.x** (`>=0.15.4 <0.18.0`). Link handling has been tested against the macOS Paseo 0.17.4 desktop bundle. If the old local `in-app-links` prototype is enabled, disable it first. Browser web and mobile keep their normal link behavior.
+Requires the Paseo desktop app and daemon **0.15.4 through 0.18.x** (`>=0.15.4 <0.19.0`). Link handling has been tested against the macOS Paseo 0.18.1 desktop bundle. If the old local `in-app-links` prototype is enabled, disable it first. Browser web and mobile keep their normal link behavior.
 
 ## Link handling and data
 
