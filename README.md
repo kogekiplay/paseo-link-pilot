@@ -13,9 +13,13 @@ Enable Link Pilot on one host per app. That installation’s preferences apply t
 
 ![Earlier Link Pilot settings layout in Paseo](assets/settings.en.png)
 
+## What's new in 0.1.7
+
+Link Pilot adds support for Paseo 0.19.x and uses the Paseo 0.19.0 SDK.
+
 ## What's new in 0.1.6
 
-Link Pilot adds support for Paseo 0.18.x and uses the Paseo 0.18.1 SDK.
+This release added support for Paseo 0.18.x using the Paseo 0.18.1 SDK.
 
 ## What's new in 0.1.5
 
@@ -29,7 +33,7 @@ The local file menu and the dismissible error banner adapt to light and dark app
 
 ## Install
 
-Requires the Paseo **desktop app and daemon 0.15.4 through 0.18.x** (`>=0.15.4 <0.19.0`). The app checks the internal browser adapter at runtime. If the adapter is unavailable, Paseo handles links as usual.
+Requires the Paseo **desktop app and daemon 0.15.4 through 0.19.x** (`>=0.15.4 <0.20.0`). The app checks the internal browser adapter at runtime. If the adapter is unavailable, Paseo handles links as usual.
 
 ```sh
 paseo plugin add git:kogekiplay/paseo-link-pilot
@@ -67,7 +71,7 @@ npm pack --dry-run --ignore-scripts
 
 The focused integration suite reads the installed macOS Paseo app's real Markdown link renderer and pure routing/file-classification modules. Set `PASEO_BUNDLE` to a packaged desktop entry JavaScript file on another machine. Browser stores and navigation are controlled test fixtures. Tests do not contact a daemon or open real external websites.
 
-For 0.1.6, the test suite and bundle probe passed against the installed macOS Paseo 0.18.1 desktop bundle. The suite covers source-pane placement, both web destinations, settings changes and the local file menu. Browser navigation, Finder and clipboard callbacks use controlled fixtures. Windows and Linux desktop behavior and native mobile behavior have not been independently exercised.
+For 0.1.7, all 78 tests and the bundle probe passed against the installed macOS Paseo 0.19.0 desktop bundle. The suite covers source-pane placement, both web destinations, settings changes and the local file menu. Browser navigation, Finder and clipboard callbacks use controlled fixtures. Windows and Linux desktop behavior and native mobile behavior have not been independently exercised.
 
 See [the listing overview](OVERVIEW.md) and [marketplace submission](MARKETPLACE.md). The listing title, description and overview use English in every locale; settings, commands and errors follow Paseo’s language.
 
