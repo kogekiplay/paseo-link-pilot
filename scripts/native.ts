@@ -26,9 +26,13 @@ export function chunk(id: number): string {
   if (!text) throw new Error(`Missing installed module ${id}`);
   return text;
 }
+function hasExport(text: string, name: string): boolean {
+  return new RegExp(`(?:Object\\.defineProperty\\([^,]+,\\s*["']${name}["']|\\.${name}\\s*=)`).test(
+    text,
+  );
+}
 function moduleId(name: string): number {
-  const pattern = new RegExp(`(?:Object\\.defineProperty\\([^,]+,["']${name}["']|\\.${name}\\s*=)`);
-  const matches = [...chunks].filter(([, text]) => pattern.test(text));
+  const matches = [...chunks].filter(([, text]) => hasExport(text, name));
   if (matches.length !== 1) throw new Error(`Ambiguous installed export ${name}`);
   return matches[0][0];
 }
@@ -48,8 +52,65 @@ function dependencies(id: number): number[] {
   if (!match) throw new Error(`Missing dependencies for ${id}`);
   return match[1] ? match[1].split(",").map(Number) : [];
 }
+function factoryParameters(text: string): string[] {
+  return (
+    text
+      .match(/^__d\(function\(([^)]*)\)/)?.[1]
+      .split(",")
+      .map((part) => part.trim()) ?? []
+  );
+}
+function uniqueDependency(ownerId: number, name: string, matches: number[]): number {
+  const ids = [...new Set(matches)];
+  if (ids.length !== 1) {
+    throw new Error(
+      `Expected one ${name} dependency for installed module ${ownerId}, found ${ids.length}`,
+    );
+  }
+  return ids[0];
+}
+function isJsxRuntime(id: number, seen = new Set<number>()): boolean {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  const text = chunks.get(id);
+  if (!text) return false;
+  if (hasExport(text, "jsx") && hasExport(text, "jsxs")) return true;
+
+  const [, requireParam, , , moduleParam, , dependencyParam] = factoryParameters(text);
+  const forward = text.match(
+    /^__d\(function\([^)]*\)\{\s*(?:["']use strict["'];\s*)?([\w$]+)\.exports\s*=\s*([\w$]+)\(\s*([\w$]+)\[(\d+)\]\s*\)\s*;?\s*\},/,
+  );
+  if (
+    !forward ||
+    forward[1] !== moduleParam ||
+    forward[2] !== requireParam ||
+    forward[3] !== dependencyParam
+  )
+    return false;
+  const target = dependencies(id)[Number(forward[4])];
+  return target !== undefined && isJsxRuntime(target, seen);
+}
 export function nativePureModules(): Map<number, unknown> {
-  const [parseId, i18nId] = dependencies(ids.files);
+  const fileDependencies = dependencies(ids.files);
+  const parseId = uniqueDependency(
+    ids.files,
+    "file parser",
+    fileDependencies.filter((id) => hasExport(chunks.get(id) ?? "", "classifyAssistantFileLink")),
+  );
+  const resolver = chunk(ids.files);
+  const [, requireParam, , , , , dependencyParam] = factoryParameters(resolver);
+  // The i18n module can live in another bundle chunk. Locate its use in the resolver.
+  const i18nReferences = [...resolver.matchAll(/([\w$]+)\(\s*([\w$]+)\[(\d+)\]\s*\)\.i18n\.t\b/g)];
+  const i18nId = uniqueDependency(
+    ids.files,
+    "i18n",
+    i18nReferences.flatMap(([, requireName, dependencyName, index]) => {
+      const id = fileDependencies[Number(index)];
+      return requireName === requireParam && dependencyName === dependencyParam && id !== undefined
+        ? [id]
+        : [];
+    }),
+  );
   const allowed = new Set([
     ids.route,
     ids.identity,
@@ -78,7 +139,11 @@ export function nativePureModules(): Map<number, unknown> {
 // Exercise the installed Markdown library's real anchor and click callback.
 export function nativeLinkRenderer() {
   const rendererId = moduleId("inlineRenderers");
-  const jsxId = dependencies(rendererId)[3];
+  const jsxId = uniqueDependency(
+    rendererId,
+    "React JSX runtime",
+    dependencies(rendererId).filter((id) => isJsxRuntime(id)),
+  );
   const exports = evaluate(rendererId, (id) => {
     const text = chunk(id);
     if (id === jsxId) return jsxRuntime;
