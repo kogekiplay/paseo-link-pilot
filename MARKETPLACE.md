@@ -1,6 +1,6 @@
 # Marketplace submission
 
-This file records the original upstream listing. The standalone project at https://github.com/kogekiplay/paseo-link-pilot uses `main` for direct Git installs. Its updates through 0.1.8 are documented below. The approved listing still points to the original upstream artifact.
+This file records the original upstream listing. The standalone project at https://github.com/kogekiplay/paseo-link-pilot uses `main` for direct Git installs. Its updates through 0.1.9 are documented below. The approved listing still points to the original upstream artifact.
 
 Submitted through the official form on 2026-10-27: [submission #1264](https://github.com/getpaseo/plugins/issues/1264), [registry review #1265](https://github.com/getpaseo/plugins/pull/1265). The original artifact was approved and merged. The English-only listing correction needs a new reviewed commit before it reaches the registry.
 
@@ -85,3 +85,7 @@ Requires the Paseo desktop app and daemon **0.15.4 through 0.19.x** (`>=0.15.4 <
 ### Standalone version 0.1.8
 
 Requires the Paseo desktop app and daemon **0.15.4 through 0.20.x** (`>=0.15.4 <0.21.0`) and uses the Paseo 0.20.2 SDK. The desktop bundle test loader now handles changes in dependency order. All 78 tests and the bundle probe passed against the installed macOS Paseo 0.20.2 desktop bundle.
+
+### Standalone version 0.1.9
+
+Requires the Paseo desktop app and daemon **0.15.4 through 0.21.x** (`>=0.15.4 <0.22.0`) and uses the Paseo 0.21.1 SDK. All 78 tests and the bundle probe passed against the installed macOS Paseo 0.21.1 desktop bundle.
