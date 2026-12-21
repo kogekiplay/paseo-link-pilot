@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { LocalFileTarget } from "../shared/files";
 import type { LinkPreferences } from "../shared/preferences";
+import { resolveDestination } from "../shared/rules";
 import {
   BrowserOpenError,
   createHost,
@@ -740,7 +741,7 @@ export function install(options: LinkControllerOptions) {
           current.workspaceKey !== intent.workspaceKey
         )
           throw new Error("Source chat changed while reading settings");
-        if (values[modified ? "modifiedClick" : "click"] === "external")
+        if (resolveDestination(current.url, modified, values) === "external")
           await options.openExternal(current.url);
         else openingHost.open(current);
         if (!lifetime.signal.aborted) clearAlert();

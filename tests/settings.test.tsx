@@ -54,7 +54,7 @@ function makeReadyState(
 ): LinkSettingsState {
   return {
     status: "ready",
-    values: { click: "in-app", modifiedClick: "external" },
+    values: { click: "in-app", modifiedClick: "external", rules: [] },
     revision: "rev-1",
     saving: false,
     saveError: null,
@@ -128,6 +128,37 @@ registerHooks({
               children,
             );
           }
+          
+          export function TextInput({
+            testID,
+            accessibilityLabel,
+            value,
+            placeholder,
+            editable,
+            onChangeText,
+            onSubmitEditing,
+            style,
+          }) {
+            const flat = flattenStyle(style);
+            return React.createElement("input", {
+              type: "text",
+              "data-rn": "TextInput",
+              "data-testid": testID,
+              "aria-label": accessibilityLabel,
+              value: value ?? "",
+              placeholder,
+              disabled: editable === false,
+              onInput: (event) => {
+                if (onChangeText) onChangeText(event.currentTarget.value);
+              },
+              onChange: () => {},
+              onKeyDown: (event) => {
+                if (event.key === "Enter" && onSubmitEditing) onSubmitEditing();
+              },
+              style: flat,
+            });
+          }
+
           export function Pressable({
             children,
             testID,
@@ -248,7 +279,15 @@ registerHooks({
 const { LinkSettings } = await import("../client/settings");
 
 const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>');
-for (const key of ["window", "document", "HTMLElement", "MouseEvent"] as const)
+for (const key of [
+  "window",
+  "document",
+  "HTMLElement",
+  "HTMLInputElement",
+  "Event",
+  "MouseEvent",
+  "KeyboardEvent",
+] as const)
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const root = createRoot(document.getElementById("root")!);
@@ -330,9 +369,12 @@ test("adapts layout between wide desktop and compact mobile surfaces", () => {
 });
 
 test("segmented controls update preferences with accessibility states and dynamic hints", () => {
-  const saved: Array<{ values: { click: string; modifiedClick: string }; revision: string }> = [];
+  const saved: Array<{
+    values: { click: string; modifiedClick: string; rules: unknown[] };
+    revision: string;
+  }> = [];
   harness.settings = makeReadyState({
-    values: { click: "in-app", modifiedClick: "external" },
+    values: { click: "in-app", modifiedClick: "external", rules: [] },
     revision: "rev-42",
     save: async (values, revision) => {
       saved.push({ values, revision });
@@ -365,14 +407,18 @@ test("segmented controls update preferences with accessibility states and dynami
     clickExternal.click();
   });
   assert.deepEqual(saved, [
-    { values: { click: "external", modifiedClick: "external" }, revision: "rev-42" },
+    { values: { click: "external", modifiedClick: "external", rules: [] }, revision: "rev-42" },
   ]);
 });
 
 test("quick actions swap when asymmetric and reset defaults when non-default", () => {
-  const saved: Array<{ click: string; modifiedClick: string }> = [];
+  const saved: Array<{
+    click: string;
+    modifiedClick: string;
+    rules: Array<{ pattern: string; destination: string }>;
+  }> = [];
   harness.settings = makeReadyState({
-    values: { click: "in-app", modifiedClick: "external" },
+    values: { click: "in-app", modifiedClick: "external", rules: [] },
     save: async (values) => {
       saved.push(values);
       return true;
@@ -385,12 +431,12 @@ test("quick actions swap when asymmetric and reset defaults when non-default", (
   act(() => {
     document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-swap"]')!.click();
   });
-  assert.deepEqual(saved, [{ click: "external", modifiedClick: "in-app" }]);
+  assert.deepEqual(saved as unknown, [{ click: "external", modifiedClick: "in-app", rules: [] }]);
 
   // When both gestures share the same destination, swap hides and reset appears.
   saved.length = 0;
   harness.settings = makeReadyState({
-    values: { click: "external", modifiedClick: "external" },
+    values: { click: "external", modifiedClick: "external", rules: [] },
     save: async (values) => {
       saved.push(values);
       return true;
@@ -403,7 +449,7 @@ test("quick actions swap when asymmetric and reset defaults when non-default", (
   act(() => {
     reset.click();
   });
-  assert.deepEqual(saved, [{ click: "in-app", modifiedClick: "external" }]);
+  assert.deepEqual(saved, [{ click: "in-app", modifiedClick: "external", rules: [] }]);
 });
 
 test("handles saving, loading, unavailable + retry, and saveError states gracefully", () => {
@@ -469,4 +515,156 @@ test("renders localized copy when locale changes to zh-CN", () => {
   assert.ok(document.body.textContent?.includes(resources["zh-CN"].localFilesSection));
   assert.ok(document.body.textContent?.includes(resources["zh-CN"].swapActions));
   assert.ok(document.body.textContent?.includes(resources["zh-CN"].statusSaved));
+});
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    dom.window.HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  act(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+}
+
+test("URL rules section adds, validates, toggles, reorders, and removes rules", () => {
+  const saved: Array<{
+    click: string;
+    modifiedClick: string;
+    rules: Array<{ pattern: string; destination: string }>;
+  }> = [];
+  harness.settings = makeReadyState({
+    values: { click: "in-app", modifiedClick: "external", rules: [] },
+    save: async (values) => {
+      saved.push(values);
+      return true;
+    },
+  });
+
+  renderSettings();
+  assert.ok(document.querySelector('[data-testid="link-pilot-rules-empty"]'));
+  // Default new-rule destination opposes click ("in-app" -> "external").
+  assert.equal(
+    document
+      .querySelector('[data-testid="link-pilot-rule-destination-external"]')
+      ?.getAttribute("aria-checked"),
+    "true",
+  );
+
+  const input = document.querySelector<HTMLInputElement>('[data-testid="link-pilot-rule-input"]')!;
+  const addButton = document.querySelector<HTMLButtonElement>(
+    '[data-testid="link-pilot-rule-add"]',
+  )!;
+
+  // Invalid pattern shows error and does not save.
+  setInputValue(input, "javascript:alert(1)");
+  act(() => {
+    addButton.click();
+  });
+  assert.equal(
+    document.querySelector('[data-testid="link-pilot-rule-error"]')?.textContent,
+    resources.en.ruleInvalid,
+  );
+  assert.equal(saved.length, 0);
+
+  // Valid pattern normalizes and saves.
+  setInputValue(input, "  Slack.COM  ");
+  act(() => {
+    addButton.click();
+  });
+  assert.equal(document.querySelector('[data-testid="link-pilot-rule-error"]'), null);
+  assert.deepEqual(saved, [
+    {
+      click: "in-app",
+      modifiedClick: "external",
+      rules: [{ pattern: "slack.com", destination: "external" }],
+    },
+  ]);
+
+  // Duplicate pattern is rejected against existing rules.
+  saved.length = 0;
+  harness.settings = makeReadyState({
+    values: {
+      click: "in-app",
+      modifiedClick: "external",
+      rules: [
+        { pattern: "slack.com", destination: "external" },
+        { pattern: "github.com/org/*", destination: "in-app" },
+      ],
+    },
+    save: async (values) => {
+      saved.push(values);
+      return true;
+    },
+  });
+  renderSettings();
+  assert.equal(
+    document.querySelector('[data-testid="link-pilot-rules-count"]')?.textContent?.includes("2"),
+    true,
+  );
+
+  const input2 = document.querySelector<HTMLInputElement>('[data-testid="link-pilot-rule-input"]')!;
+  setInputValue(input2, "SLACK.COM");
+  act(() => {
+    document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-rule-add"]')!.click();
+  });
+  assert.equal(
+    document.querySelector('[data-testid="link-pilot-rule-error"]')?.textContent,
+    resources.en.ruleDuplicate,
+  );
+  assert.equal(saved.length, 0);
+
+  // Toggle destination on rule 0.
+  act(() => {
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="link-pilot-rule-destination-0-in-app"]')!
+      .click();
+  });
+  assert.deepEqual(saved[0].rules, [
+    { pattern: "slack.com", destination: "in-app" },
+    { pattern: "github.com/org/*", destination: "in-app" },
+  ]);
+
+  // Reorder rule 1 up.
+  saved.length = 0;
+  act(() => {
+    document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-rule-up-1"]')!.click();
+  });
+  assert.deepEqual(saved[0].rules, [
+    { pattern: "github.com/org/*", destination: "in-app" },
+    { pattern: "slack.com", destination: "external" },
+  ]);
+
+  // Remove rule 0.
+  saved.length = 0;
+  act(() => {
+    document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-rule-remove-0"]')!.click();
+  });
+  assert.deepEqual(saved[0].rules, [{ pattern: "github.com/org/*", destination: "in-app" }]);
+
+  // Swap preserves rules, while Reset clears them.
+  saved.length = 0;
+  act(() => {
+    document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-swap"]')!.click();
+  });
+  assert.deepEqual(saved[0], {
+    click: "external",
+    modifiedClick: "in-app",
+    rules: [
+      { pattern: "slack.com", destination: "external" },
+      { pattern: "github.com/org/*", destination: "in-app" },
+    ],
+  });
+
+  saved.length = 0;
+  act(() => {
+    document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-reset"]')!.click();
+  });
+  assert.deepEqual(saved[0], {
+    click: "in-app",
+    modifiedClick: "external",
+    rules: [],
+  });
 });

@@ -9,6 +9,14 @@ Choose where a click takes you from an assistant's web link: a browser tab in th
 
 Open **Settings → Plugins → Link Pilot → Link behavior**, or search for **Link Pilot settings** in Command Center. Changes save automatically to the host installation. Each eligible click reads current settings, including changes made in another window. Settings, command labels and error messages follow Paseo’s language, with Arabic, English, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian and Simplified Chinese translations.
 
+## URL rules
+
+Add ordered URL rules in **Settings → Plugins → Link Pilot → Link behavior** to override where matching web links open (for example, keeping most links in Paseo while opening `slack.com` in your system browser).
+
+- Rules are evaluated top to bottom before the default Click / Command-click behavior; the first match wins.
+- Bare domains such as `slack.com` match both the apex domain and subdomains (`app.slack.com`, `team.slack.com`).
+- Wildcards (`*.slack.com`, `github.com/org/*`), ports (`localhost:3000`), and explicit HTTP(S) schemes (`https://docs.google.com/spreadsheets`) are supported.
+
 Enable Link Pilot on one host per app. That installation’s preferences apply to assistant chat links across connected hosts.
 
 ![Earlier Link Pilot settings layout in Paseo](assets/settings.en.png)

@@ -1,13 +1,15 @@
 import { useSettings, useTranslation, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
-import { useMemo } from "react";
-import { Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, Text, TextInput, View, type TextStyle, type ViewStyle } from "react-native";
 import {
   preferences,
   valuesSchema,
   type Destination,
   type LinkPreferences,
+  type LinkRule,
 } from "../shared/preferences";
+import { isValidRulePattern, normalizeRulePattern } from "../shared/rules";
 import { messages } from "./messages";
 
 const DEFAULT_PREFERENCES: LinkPreferences = valuesSchema.parse({});
@@ -130,6 +132,11 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
   const { t } = useTranslation(messages);
   const { colors } = theme;
   const compact = layout.compact;
+  const [draftPattern, setDraftPattern] = useState("");
+  const [draftDestinationOverride, setDraftDestinationOverride] = useState<Destination | null>(
+    null,
+  );
+  const [ruleError, setRuleError] = useState<"invalid" | "duplicate" | null>(null);
 
   const options: readonly DestinationOption[] = useMemo(
     () => [
@@ -139,23 +146,81 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
     [t],
   );
 
+  const defaultRuleDestination: Destination =
+    settings.status === "ready" && settings.values.click === "external" ? "in-app" : "external";
+  const draftDestination = draftDestinationOverride ?? defaultRuleDestination;
+
   function saveValues(next: LinkPreferences) {
     if (settings.status !== "ready" || settings.saving) return;
     void settings.save(next, settings.revision);
   }
 
-  function change(key: keyof LinkPreferences, value: Destination) {
+  function change(key: "click" | "modifiedClick", value: Destination) {
     if (settings.status !== "ready" || settings.saving) return;
     if (settings.values[key] === value) return;
     saveValues({ ...settings.values, [key]: value });
   }
 
+  function saveRules(rules: readonly LinkRule[]) {
+    if (settings.status !== "ready" || settings.saving) return;
+    saveValues({ ...settings.values, rules: [...rules] });
+  }
+
+  function addRule() {
+    if (settings.status !== "ready" || settings.saving) return;
+    const trimmed = draftPattern.trim();
+    if (!trimmed) return;
+    if (!isValidRulePattern(trimmed)) {
+      setRuleError("invalid");
+      return;
+    }
+    const normalized = normalizeRulePattern(trimmed);
+    const rules = settings.values.rules ?? [];
+    if (rules.some((rule) => rule.pattern === normalized)) {
+      setRuleError("duplicate");
+      return;
+    }
+    setRuleError(null);
+    setDraftPattern("");
+    saveRules([...rules, { pattern: normalized, destination: draftDestination }]);
+  }
+
+  function updateRuleDestination(index: number, destination: Destination) {
+    if (settings.status !== "ready" || settings.saving) return;
+    const rules = settings.values.rules ?? [];
+    const current = rules[index];
+    if (!current || current.destination === destination) return;
+    saveRules(
+      rules.map((rule, itemIndex) => (itemIndex === index ? { ...rule, destination } : rule)),
+    );
+  }
+
+  function moveRule(index: number, delta: -1 | 1) {
+    if (settings.status !== "ready" || settings.saving) return;
+    const rules = settings.values.rules ?? [];
+    const targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= rules.length) return;
+    const next = [...rules];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    saveRules(next);
+  }
+
+  function removeRule(index: number) {
+    if (settings.status !== "ready" || settings.saving) return;
+    const rules = settings.values.rules ?? [];
+    if (index < 0 || index >= rules.length) return;
+    saveRules(rules.filter((_, itemIndex) => itemIndex !== index));
+  }
+
+  const activeRules = settings.status === "ready" ? (settings.values.rules ?? []) : [];
   const canSwap =
     settings.status === "ready" && settings.values.click !== settings.values.modifiedClick;
   const canReset =
     settings.status === "ready" &&
     (settings.values.click !== DEFAULT_PREFERENCES.click ||
-      settings.values.modifiedClick !== DEFAULT_PREFERENCES.modifiedClick);
+      settings.values.modifiedClick !== DEFAULT_PREFERENCES.modifiedClick ||
+      activeRules.length > 0);
   const showQuickActions = canSwap || canReset;
 
   const destinationLabel = (destination: Destination) =>
@@ -289,7 +354,7 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
       statusPill: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        alignSelf: compact ? ("flex-start" as const) : ("flex-start" as const),
+        alignSelf: "flex-start" as const,
         gap: 6,
         paddingHorizontal: 9,
         paddingVertical: 4,
@@ -360,12 +425,40 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
         borderWidth: 1,
         borderColor: colors.border,
       } satisfies ViewStyle,
+      primaryActionButton: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        justifyContent: "center" as const,
+        gap: 6,
+        minHeight: compact ? 38 : 34,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: colors.accent,
+        borderWidth: 1,
+        borderColor: colors.accent,
+      } satisfies ViewStyle,
+      primaryActionButtonText: {
+        color: colors.accentForeground,
+        fontSize: 13,
+        fontWeight: "600" as const,
+      } satisfies TextStyle,
+      iconButton: {
+        width: compact ? 34 : 30,
+        height: compact ? 34 : 30,
+        borderRadius: 7,
+        alignItems: "center" as const,
+        justifyContent: "center" as const,
+        backgroundColor: colors.surface2,
+        borderWidth: 1,
+        borderColor: colors.border,
+      } satisfies ViewStyle,
       actionButtonPressed: {
         backgroundColor: colors.surface0,
         opacity: 0.85,
       } satisfies ViewStyle,
       actionButtonDisabled: {
-        opacity: 0.5,
+        opacity: 0.45,
       } satisfies ViewStyle,
       actionButtonText: {
         color: colors.foreground,
@@ -418,6 +511,65 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
         fontSize: 12,
         lineHeight: 17,
         opacity: 0.85,
+      } satisfies TextStyle,
+      ruleForm: {
+        paddingHorizontal: compact ? 14 : 16,
+        paddingVertical: 14,
+        gap: 10,
+      } satisfies ViewStyle,
+      ruleFormControls: {
+        flexDirection: compact ? ("column" as const) : ("row" as const),
+        alignItems: compact ? ("stretch" as const) : ("center" as const),
+        gap: 10,
+      } satisfies ViewStyle,
+      ruleInput: {
+        flex: compact ? undefined : 1,
+        minHeight: compact ? 38 : 34,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: ruleError ? colors.statusDanger : colors.border,
+        backgroundColor: colors.surface2,
+        color: colors.foreground,
+        fontSize: 13,
+      } satisfies TextStyle,
+      ruleItemRow: {
+        flexDirection: compact ? ("column" as const) : ("row" as const),
+        alignItems: compact ? ("stretch" as const) : ("center" as const),
+        justifyContent: "space-between" as const,
+        paddingHorizontal: compact ? 14 : 16,
+        paddingVertical: 12,
+        gap: compact ? 10 : 12,
+      } satisfies ViewStyle,
+      ruleItemLead: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 10,
+        flex: 1,
+        minWidth: 0,
+      } satisfies ViewStyle,
+      rulePatternText: {
+        color: colors.foreground,
+        fontSize: 13.5,
+        fontWeight: "600" as const,
+        lineHeight: 18,
+        flexShrink: 1,
+      } satisfies TextStyle,
+      ruleItemActions: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        flexWrap: "wrap" as const,
+        gap: 8,
+      } satisfies ViewStyle,
+      ruleEmptyRow: {
+        paddingHorizontal: compact ? 14 : 16,
+        paddingVertical: 14,
+      } satisfies ViewStyle,
+      ruleEmptyText: {
+        color: colors.foregroundMuted,
+        fontSize: 12.5,
+        lineHeight: 18,
       } satisfies TextStyle,
       stateRow: {
         flexDirection: compact ? ("column" as const) : ("row" as const),
@@ -550,7 +702,7 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
         fontWeight: "500" as const,
       } satisfies TextStyle,
     }),
-    [colors, compact],
+    [colors, compact, ruleError],
   );
 
   const localMenuItems = [
@@ -558,6 +710,9 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
     { key: "copyAddress", icon: "Link2" as const, label: t("copyAddress") },
     { key: "openFile", icon: "FolderOpen" as const, label: t("openFile") },
   ] as const;
+
+  const canAddRule =
+    settings.status === "ready" && !settings.saving && draftPattern.trim().length > 0;
 
   return (
     <View style={styles.root} testID="link-pilot-settings">
@@ -611,6 +766,12 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
                     {destinationLabel(settings.values.modifiedClick)}
                   </Text>
                 </View>
+                {activeRules.length > 0 ? (
+                  <View style={styles.summaryChip} testID="link-pilot-rules-count">
+                    <Text style={styles.summaryChipKey}>{t("rulesSection")}</Text>
+                    <Text style={styles.summaryChipValue}>{activeRules.length}</Text>
+                  </View>
+                ) : null}
               </View>
 
               {showQuickActions ? (
@@ -622,6 +783,7 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
                       disabled={settings.saving}
                       onPress={() =>
                         saveValues({
+                          ...settings.values,
                           click: settings.values.modifiedClick,
                           modifiedClick: settings.values.click,
                         })
@@ -643,7 +805,10 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
                       accessibilityRole="button"
                       accessibilityLabel={t("resetDefaults")}
                       disabled={settings.saving}
-                      onPress={() => saveValues(DEFAULT_PREFERENCES)}
+                      onPress={() => {
+                        setRuleError(null);
+                        saveValues(DEFAULT_PREFERENCES);
+                      }}
                       testID="link-pilot-reset"
                       style={({ pressed }) => [
                         styles.actionButton,
@@ -767,6 +932,160 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
           </View>
         ) : null}
       </SettingsSection>
+
+      {settings.status === "ready" ? (
+        <SettingsSection title={t("rulesSection")} testID="link-pilot-rules-section">
+          <SettingsCard testID="link-pilot-rules-card">
+            <View style={styles.localNote}>
+              <Text style={styles.localNoteText}>{t("rulesNote")}</Text>
+            </View>
+
+            <View style={styles.ruleForm} testID="link-pilot-rule-form">
+              <View style={styles.ruleFormControls}>
+                <TextInput
+                  accessibilityLabel={t("rulePatternLabel")}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!settings.saving}
+                  onChangeText={(value) => {
+                    setDraftPattern(value);
+                    if (ruleError) setRuleError(null);
+                  }}
+                  onSubmitEditing={addRule}
+                  placeholder={t("rulePatternPlaceholder")}
+                  placeholderTextColor={colors.foregroundMuted}
+                  style={styles.ruleInput}
+                  testID="link-pilot-rule-input"
+                  value={draftPattern}
+                />
+                <DestinationSegmentedControl
+                  label={t("rulesSection")}
+                  value={draftDestination}
+                  options={options}
+                  disabled={settings.saving}
+                  compact={compact}
+                  testID="link-pilot-rule-destination"
+                  colors={colors}
+                  onChange={setDraftDestinationOverride}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("ruleAdd")}
+                  disabled={!canAddRule}
+                  onPress={addRule}
+                  testID="link-pilot-rule-add"
+                  style={({ pressed }) => [
+                    styles.primaryActionButton,
+                    pressed && canAddRule ? styles.actionButtonPressed : null,
+                    !canAddRule ? styles.actionButtonDisabled : null,
+                  ]}
+                >
+                  <Icon name="Plus" size={14} color={colors.accentForeground} />
+                  <Text style={styles.primaryActionButtonText}>{t("ruleAdd")}</Text>
+                </Pressable>
+              </View>
+
+              {ruleError ? (
+                <Text style={styles.stateErrorText} testID="link-pilot-rule-error">
+                  {ruleError === "duplicate" ? t("ruleDuplicate") : t("ruleInvalid")}
+                </Text>
+              ) : null}
+            </View>
+
+            {activeRules.length === 0 ? (
+              <View style={styles.ruleEmptyRow} testID="link-pilot-rules-empty">
+                <Text style={styles.ruleEmptyText}>{t("ruleEmpty")}</Text>
+              </View>
+            ) : (
+              activeRules.map((rule, index) => (
+                <View
+                  key={rule.pattern}
+                  style={styles.ruleItemRow}
+                  testID={`link-pilot-rule-row-${index}`}
+                >
+                  <View style={styles.ruleItemLead}>
+                    <View style={styles.ruleIconWrap}>
+                      <Icon name="Globe" size={13} color={colors.foregroundMuted} />
+                    </View>
+                    <Text
+                      style={styles.rulePatternText}
+                      numberOfLines={1}
+                      testID={`link-pilot-rule-pattern-${index}`}
+                    >
+                      {rule.pattern}
+                    </Text>
+                  </View>
+
+                  <View style={styles.ruleItemActions}>
+                    <DestinationSegmentedControl
+                      label={rule.pattern}
+                      value={rule.destination}
+                      options={options}
+                      disabled={settings.saving}
+                      compact={compact}
+                      testID={`link-pilot-rule-destination-${index}`}
+                      colors={colors}
+                      onChange={(value) => updateRuleDestination(index, value)}
+                    />
+                    {activeRules.length > 1 ? (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t("ruleMoveUp")}
+                          disabled={settings.saving || index === 0}
+                          onPress={() => moveRule(index, -1)}
+                          testID={`link-pilot-rule-up-${index}`}
+                          style={({ pressed }) => [
+                            styles.iconButton,
+                            pressed && !settings.saving && index > 0
+                              ? styles.actionButtonPressed
+                              : null,
+                            settings.saving || index === 0 ? styles.actionButtonDisabled : null,
+                          ]}
+                        >
+                          <Icon name="ArrowUp" size={13} color={colors.foregroundMuted} />
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t("ruleMoveDown")}
+                          disabled={settings.saving || index === activeRules.length - 1}
+                          onPress={() => moveRule(index, 1)}
+                          testID={`link-pilot-rule-down-${index}`}
+                          style={({ pressed }) => [
+                            styles.iconButton,
+                            pressed && !settings.saving && index < activeRules.length - 1
+                              ? styles.actionButtonPressed
+                              : null,
+                            settings.saving || index === activeRules.length - 1
+                              ? styles.actionButtonDisabled
+                              : null,
+                          ]}
+                        >
+                          <Icon name="ArrowDown" size={13} color={colors.foregroundMuted} />
+                        </Pressable>
+                      </>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("ruleRemove")}
+                      disabled={settings.saving}
+                      onPress={() => removeRule(index)}
+                      testID={`link-pilot-rule-remove-${index}`}
+                      style={({ pressed }) => [
+                        styles.iconButton,
+                        pressed && !settings.saving ? styles.actionButtonPressed : null,
+                        settings.saving ? styles.actionButtonDisabled : null,
+                      ]}
+                    >
+                      <Icon name="Trash2" size={13} color={colors.statusDanger} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))
+            )}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection title={t("localFilesSection")} testID="link-pilot-local-files-section">
         <SettingsCard>

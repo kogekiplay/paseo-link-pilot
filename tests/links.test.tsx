@@ -490,7 +490,7 @@ for (const mac of [true, false])
   for (const destination of ["in-app", "external"] as const)
     for (const modified of [true, false])
       test(`configured destination=${destination} modified=${modified} mac=${mac}`, async () => {
-        settings = { click: destination, modifiedClick: destination };
+        settings = { click: destination, modifiedClick: destination, rules: [] };
         const app = runtime(mac);
         await start(app.host);
         const event = await click(modified ? (mac ? { metaKey: true } : { ctrlKey: true }) : {});
@@ -947,7 +947,7 @@ test("file menu and error alert adapt appearance to light and dark host backgrou
 test("a settings change takes effect on the next click without reloading", async () => {
   const app = runtime();
   await start(app.host);
-  settings = { click: "external", modifiedClick: "in-app" };
+  settings = { click: "external", modifiedClick: "in-app", rules: [] };
   await click();
   assert.equal(openedExternal.length, 1);
   await click({ metaKey: true });
