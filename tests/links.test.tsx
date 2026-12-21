@@ -944,6 +944,24 @@ test("file menu and error alert adapt appearance to light and dark host backgrou
     document.body.style.backgroundColor = oldBg;
   }
 });
+test("URL rules override default click behavior for matching domains", async () => {
+  const app = runtime();
+  await start(app.host);
+  settings = {
+    click: "in-app",
+    modifiedClick: "in-app",
+    rules: [{ pattern: "slack.com", destination: "external" }],
+  };
+  fixture({ href: "https://team.slack.com/archives/C123" });
+  await click();
+  assert.deepEqual(openedExternal, ["https://team.slack.com/archives/C123"]);
+  assert.equal(app.records.size, 0);
+
+  fixture({ href: "https://example.com/docs" });
+  await click();
+  assert.equal(openedExternal.length, 1);
+  assert.equal(app.records.size, 1);
+});
 test("a settings change takes effect on the next click without reloading", async () => {
   const app = runtime();
   await start(app.host);

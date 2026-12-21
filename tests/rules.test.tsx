@@ -117,3 +117,12 @@ test("resolveDestination evaluates rules in order before falling back to click p
   assert.equal(resolveDestination("https://team.slack.com/archives/C123", true, prefs), "external");
   assert.equal(resolveDestination("https://github.com/getpaseo/paseo", false, prefs), "in-app");
 });
+
+test("repeated wildcards match in linear time without regex backtracking", () => {
+  const repeated = "a".repeat(60) + "b";
+  assert.equal(
+    matchesRulePattern(`https://example.com/${repeated}`, "example.com/*******a*a*a*a*a*c"),
+    false,
+  );
+  assert.equal(matchesRulePattern(`https://example.com/${repeated}`, "example.com/****a*b"), true);
+});

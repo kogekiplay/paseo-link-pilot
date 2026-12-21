@@ -529,7 +529,7 @@ function setInputValue(input: HTMLInputElement, value: string) {
   });
 }
 
-test("URL rules section adds, validates, toggles, reorders, and removes rules", () => {
+test("URL rules section adds, validates, toggles, reorders, and removes rules", async () => {
   const saved: Array<{
     click: string;
     modifiedClick: string;
@@ -571,8 +571,9 @@ test("URL rules section adds, validates, toggles, reorders, and removes rules", 
 
   // Valid pattern normalizes and saves.
   setInputValue(input, "  Slack.COM  ");
-  act(() => {
+  await act(async () => {
     addButton.click();
+    await Promise.resolve();
   });
   assert.equal(document.querySelector('[data-testid="link-pilot-rule-error"]'), null);
   assert.deepEqual(saved, [
@@ -667,4 +668,19 @@ test("URL rules section adds, validates, toggles, reorders, and removes rules", 
     modifiedClick: "external",
     rules: [],
   });
+});
+
+test("adding a URL rule preserves the typed pattern if saving fails", async () => {
+  harness.settings = makeReadyState({
+    values: { click: "in-app", modifiedClick: "external", rules: [] },
+    save: async () => false,
+  });
+  renderSettings();
+  const input = document.querySelector<HTMLInputElement>('[data-testid="link-pilot-rule-input"]')!;
+  setInputValue(input, "slack.com");
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="link-pilot-rule-add"]')!.click();
+    await Promise.resolve();
+  });
+  assert.equal(input.value, "slack.com");
 });

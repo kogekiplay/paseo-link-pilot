@@ -10,13 +10,29 @@ export interface ParsedRulePattern {
 const HOST_LABEL_CHARS = /^[a-z0-9.*-]+$/i;
 const IPV6_HOST_PATTERN = /^\[[0-9a-f:.]+\]$/i;
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function globToRegExp(pattern: string, caseInsensitive: boolean): RegExp {
-  const escaped = pattern.split("*").map(escapeRegex).join(".*");
-  return new RegExp(`^${escaped}$`, caseInsensitive ? "i" : "");
+function matchGlob(value: string, pattern: string, caseInsensitive: boolean): boolean {
+  const text = caseInsensitive ? value.toLowerCase() : value;
+  const glob = caseInsensitive ? pattern.toLowerCase() : pattern;
+  let textIndex = 0;
+  let globIndex = 0;
+  let starIndex = -1;
+  let matchIndex = 0;
+  while (textIndex < text.length) {
+    if (globIndex < glob.length && glob[globIndex] === "*") {
+      starIndex = globIndex++;
+      matchIndex = textIndex;
+    } else if (globIndex < glob.length && glob[globIndex] === text[textIndex]) {
+      globIndex++;
+      textIndex++;
+    } else if (starIndex !== -1) {
+      globIndex = starIndex + 1;
+      textIndex = ++matchIndex;
+    } else {
+      return false;
+    }
+  }
+  while (globIndex < glob.length && glob[globIndex] === "*") globIndex++;
+  return globIndex === glob.length;
 }
 
 function defaultPortForProtocol(protocol: string): string {
@@ -109,14 +125,14 @@ export function normalizeRulePattern(raw: string): string {
 function matchesHost(hostname: string, hostPattern: string): boolean {
   const normalizedHost = hostname.toLowerCase().replace(/\.+$/, "");
   if (hostPattern.includes("*")) {
-    return globToRegExp(hostPattern, true).test(normalizedHost);
+    return matchGlob(normalizedHost, hostPattern, true);
   }
   return normalizedHost === hostPattern || normalizedHost.endsWith(`.${hostPattern}`);
 }
 
 function matchesPath(pathname: string, pathPattern: string): boolean {
   if (pathPattern.includes("*")) {
-    return globToRegExp(pathPattern, false).test(pathname);
+    return matchGlob(pathname, pathPattern, false);
   }
   const cleanPattern = pathPattern.replace(/\/+$/, "");
   const cleanPath = pathname.replace(/\/+$/, "");

@@ -150,23 +150,23 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
     settings.status === "ready" && settings.values.click === "external" ? "in-app" : "external";
   const draftDestination = draftDestinationOverride ?? defaultRuleDestination;
 
-  function saveValues(next: LinkPreferences) {
-    if (settings.status !== "ready" || settings.saving) return;
-    void settings.save(next, settings.revision);
+  async function saveValues(next: LinkPreferences): Promise<boolean> {
+    if (settings.status !== "ready" || settings.saving) return false;
+    return settings.save(next, settings.revision);
   }
 
   function change(key: "click" | "modifiedClick", value: Destination) {
     if (settings.status !== "ready" || settings.saving) return;
     if (settings.values[key] === value) return;
-    saveValues({ ...settings.values, [key]: value });
+    void saveValues({ ...settings.values, [key]: value });
   }
 
-  function saveRules(rules: readonly LinkRule[]) {
-    if (settings.status !== "ready" || settings.saving) return;
-    saveValues({ ...settings.values, rules: [...rules] });
+  async function saveRules(rules: readonly LinkRule[]): Promise<boolean> {
+    if (settings.status !== "ready" || settings.saving) return false;
+    return saveValues({ ...settings.values, rules: [...rules] });
   }
 
-  function addRule() {
+  async function addRule() {
     if (settings.status !== "ready" || settings.saving) return;
     const trimmed = draftPattern.trim();
     if (!trimmed) return;
@@ -181,8 +181,11 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
       return;
     }
     setRuleError(null);
-    setDraftPattern("");
-    saveRules([...rules, { pattern: normalized, destination: draftDestination }]);
+    const saved = await saveRules([
+      ...rules,
+      { pattern: normalized, destination: draftDestination },
+    ]);
+    if (saved) setDraftPattern("");
   }
 
   function updateRuleDestination(index: number, destination: Destination) {
@@ -190,7 +193,7 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
     const rules = settings.values.rules ?? [];
     const current = rules[index];
     if (!current || current.destination === destination) return;
-    saveRules(
+    void saveRules(
       rules.map((rule, itemIndex) => (itemIndex === index ? { ...rule, destination } : rule)),
     );
   }
@@ -203,14 +206,14 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
     const next = [...rules];
     const [moved] = next.splice(index, 1);
     next.splice(targetIndex, 0, moved);
-    saveRules(next);
+    void saveRules(next);
   }
 
   function removeRule(index: number) {
     if (settings.status !== "ready" || settings.saving) return;
     const rules = settings.values.rules ?? [];
     if (index < 0 || index >= rules.length) return;
-    saveRules(rules.filter((_, itemIndex) => itemIndex !== index));
+    void saveRules(rules.filter((_, itemIndex) => itemIndex !== index));
   }
 
   const activeRules = settings.status === "ready" ? (settings.values.rules ?? []) : [];
@@ -951,7 +954,9 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
                     setDraftPattern(value);
                     if (ruleError) setRuleError(null);
                   }}
-                  onSubmitEditing={addRule}
+                  onSubmitEditing={() => {
+                    void addRule();
+                  }}
                   placeholder={t("rulePatternPlaceholder")}
                   placeholderTextColor={colors.foregroundMuted}
                   style={styles.ruleInput}
@@ -972,7 +977,9 @@ export function LinkSettings({ theme, layout, host }: PluginSurfaceProps) {
                   accessibilityRole="button"
                   accessibilityLabel={t("ruleAdd")}
                   disabled={!canAddRule}
-                  onPress={addRule}
+                  onPress={() => {
+                    void addRule();
+                  }}
                   testID="link-pilot-rule-add"
                   style={({ pressed }) => [
                     styles.primaryActionButton,
